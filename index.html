@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Barcode Scanner</title>
+  <script src="https://cdn.jsdelivr.net/npm/quagga@0.12.1/dist/quagga.min.js">
+  </script>
+  <style>
+    *,
+    *::before,
+    *::after {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    :root {
+      --bg: #0f0f1a;
+      --surface: #1a1a2e;
+      --surface2: #252542;
+      --primary: #00d4ff;
+      --primary-dim: rgba(0, 212, 255, 0.15);
+      --success: #00e676;
+      --success-dim: rgba(0, 230, 118, 0.15);
+      --text: #e8e8f0;
+      --text-dim: #8888aa;
+      --radius: 16px;
+      --shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    }
+
+    html,
+    body {
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 520px;
+      height: 100vh;
+      max-height: 900px;
+      display: flex;
+      flex-direction: column;
+      padding: 20px 16px 24px;
+      gap: 16px;
+    }
+
+    /* ─── Header ─── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      flex-shrink: 0;
+    }
+    header .icon {
+      font-size: 28px;
+      line-height: 1;
+    }
+    header h1 {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      background: linear-gradient(135deg, var(--primary), #7c4dff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    header .badge {
+      margin-left: auto;
+      font-size: 11px;
+      background: var(--surface2);
+      padding: 4px 12px;
+      border-radius: 20px;
+      color: var(--text-dim);
+      letter-spacing: 0.5px;
+      flex-shrink: 0;
+    }
+
+    /* ─── Scanner Container ─── */
+    .scanner-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+    }
+    .scanner-wrap video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .scanner-wrap canvas {
+      display: none;
+    }
+
+    /* scan overlay */
+    .scan-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .scan-overlay .dim {
+      position: absolute;
+      background: rgba(0, 0, 0, 0.5);
+    }
+    .scan-overlay .dim-t {
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 22%;
+    }
+    .scan-overlay .dim-b {
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 22%;
+    }
+    .scan-overlay .dim-l {
+      top: 22%;
+      left: 0;
+      width: 10%;
+      height: 56%;
+    }
+    .scan-overlay .dim-r {
+      top: 22%;
+      right: 0;
+      width: 10%;
+      height: 56%;
+    }
+
+    /* corner brackets */
+    .corners {
+      position: absolute;
+      top: 22%;
+      left: 10%;
+      width: 80%;
+      height: 56%;
+      z-index: 3;
+    }
+    .corners .corner {
+      position: absolute;
+      width: 28px;
+      height: 28px;
+      border-color: var(--primary);
+      border-style: solid;
+      border-width: 0;
+      transition: border-color 0.3s;
+    }
+    .corner.tl {
+      top: 0;
+      left: 0;
+      border-top-width: 3px;
+      border-left-width: 3px;
+      border-top-left-radius: 4px;
+    }
+    .corner.tr {
+      top: 0;
+      right: 0;
+      border-top-width: 3px;
+      border-right-width: 3px;
+      border-top-right-radius: 4px;
+    }
+    .corner.bl {
+      bottom: 0;
+      left: 0;
+      border-bottom-width: 3px;
+      border-left-width: 3px;
+      border-bottom-left-radius: 4px;
+    }
+    .corner.br {
+      bottom: 0;
+      right: 0;
+      border-bottom-width: 3px;
+      border-right-width: 3px;
+      border-bottom-right-radius: 4px;
+    }
+
+    .corners.found .corner {
+      border-color: var(--success);
+    }
+
+    /* scan line */
+    .scan-line {
+      position: absolute;
+      left: 10%;
+      width: 80%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--primary), transparent);
+      top: 50%;
+      z-index: 3;
+      animation: scanMove 2s ease-in-out infinite;
+      opacity: 0.7;
+      box-shadow: 0 0 12px var(--primary);
+    }
+    @keyframes scanMove {
+      0%,
+      100% {
+        top: 24%;
+      }
+      50% {
+        top: 74%;
+      }
+    }
+    .corners.found~.scan-line {
+      background: linear-gradient(90deg, transparent, var(--success), transparent);
+      box-shadow: 0 0 12px var(--success);
+    }
+
+    /* status text */
+    .scan-status {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 4;
+      font-size: 13px;
+      color: var(--text-dim);
+      background: rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(6px);
+      padding: 6px 20px;
+      border-radius: 20px;
+      letter-spacing: 0.5px;
+      pointer-events: none;
+      white-space: nowrap;
+      transition: all 0.3s;
+    }
+    .scan-status.found {
+      color: var(--success);
+      background: var(--success-dim);
+    }
+    .scan-status.error {
+      color: #ff5252;
+      background: rgba(255, 82, 82, 0.15);
+    }
+
+    /* ─── Result Card ─── */
+    .result-card {
+      flex-shrink: 0;
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 20px 24px 22px;
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      text-align: center;
+      transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+      transform: translateY(120%) scale(0.9);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .result-card.visible {
+      transform: translateY(0) scale(1);
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .result-card .label {
+      font-size: 13px;
+      color: var(--success);
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .result-card .label .check {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--success-dim);
+      font-size: 14px;
+      animation: popIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    @keyframes popIn {
+      0% {
+        transform: scale(0);
+      }
+      100% {
+        transform: scale(1);
+      }
+    }
+    .result-card .barcode-number {
+      font-size: clamp(28px, 6vw, 40px);
+      font-weight: 800;
+      letter-spacing: 3px;
+      color: var(--text);
+      font-family: 'Courier New', monospace;
+      padding: 8px 12px;
+      background: var(--surface2);
+      border-radius: 10px;
+      display: inline-block;
+      word-break: break-all;
+    }
+    .result-card .barcode-type {
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-top: 8px;
+    }
+    .result-card .btn-rescan {
+      margin-top: 16px;
+      background: var(--primary-dim);
+      color: var(--primary);
+      border: 1px solid rgba(0, 212, 255, 0.2);
+      padding: 10px 32px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.25s;
+      letter-spacing: 0.3px;
+    }
+    .result-card .btn-rescan:hover {
+      background: rgba(0, 212, 255, 0.25);
+      border-color: var(--primary);
+      transform: translateY(-1px);
+    }
+    .result-card .btn-rescan:active {
+      transform: scale(0.97);
+    }
+
+    /* ─── History ─── */
+    .history-wrap {
+      flex-shrink: 0;
+      max-height: 80px;
+      overflow-y: auto;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      padding: 10px 16px;
+      transition: max-height 0.3s;
+    }
+    .history-wrap:empty {
+      display: none;
+    }
+    .history-wrap::-webkit-scrollbar {
+      width: 4px;
+    }
+    .history-wrap::-webkit-scrollbar-thumb {
+      background: var(--surface2);
+      border-radius: 4px;
+    }
+    .history-title {
+      font-size: 11px;
+      color: var(--text-dim);
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+    .history-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .history-item {
+      font-size: 12px;
+      font-family: 'Courier New', monospace;
+      background: var(--surface2);
+      padding: 3px 10px;
+      border-radius: 6px;
+      color: var(--text-dim);
+      letter-spacing: 0.5px;
+      animation: fadeIn 0.3s;
+    }
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* ─── Responsive ─── */
+    @media (max-width: 480px) {
+      .app {
+        padding: 12px 12px 16px;
+        gap: 12px;
+      }
+      header h1 {
+        font-size: 17px;
+      }
+      header .icon {
+        font-size: 24px;
+      }
+      .result-card {
+        padding: 16px 18px 18px;
+      }
+      .result-card .barcode-number {
+        font-size: 26px;
+        letter-spacing: 2px;
+      }
+      .scan-status {
+        font-size: 12px;
+        padding: 5px 16px;
+        bottom: 12px;
+      }
+      .corners .corner {
+        width: 22px;
+        height: 22px;
+      }
+      .history-wrap {
+        max-height: 64px;
+        padding: 8px 12px;
+      }
+    }
+
+    @media (max-width: 380px) {
+      .app {
+        padding: 8px 8px 12px;
+        gap: 8px;
+      }
+      header h1 {
+        font-size: 15px;
+      }
+      header .badge {
+        font-size: 10px;
+        padding: 2px 10px;
+      }
+      .result-card .barcode-number {
+        font-size: 22px;
+        letter-spacing: 1.5px;
+      }
+      .result-card .btn-rescan {
+        padding: 8px 24px;
+        font-size: 13px;
+      }
+    }
+
+    @media (min-width: 768px) {
+      .app {
+        max-width: 560px;
+        padding: 28px 24px 32px;
+        gap: 20px;
+      }
+      header h1 {
+        font-size: 24px;
+      }
+      header .icon {
+        font-size: 32px;
+      }
+      .result-card {
+        padding: 24px 32px 26px;
+      }
+    }
+
+    @media (min-width: 1024px) {
+      .app {
+        max-width: 600px;
+        max-height: 960px;
+      }
+    }
+
+    @media (orientation: landscape) and (max-height: 500px) {
+      .app {
+        flex-direction: row;
+        flex-wrap: wrap;
+        max-height: 100vh;
+        padding: 10px;
+        gap: 10px;
+        align-content: flex-start;
+      }
+      header {
+        width: 100%;
+      }
+      .scanner-wrap {
+        flex: 1 1 55%;
+        min-height: 180px;
+        height: auto;
+      }
+      .result-card {
+        flex: 1 1 40%;
+        align-self: center;
+        min-width: 200px;
+      }
+      .history-wrap {
+        width: 100%;
+      }
+    }
+
+    /* ─── Utility ─── */
+    .hidden {
+      display: none !important;
+    }
+
+    /* ─── Password Gate ─── */
+    .password-gate {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      transition: opacity 0.6s ease, visibility 0.6s ease;
+    }
+    .password-gate.unlocked {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .password-gate .gate-box {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 40px 32px 36px;
+      width: 90%;
+      max-width: 380px;
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      text-align: center;
+    }
+    .password-gate .gate-icon {
+      font-size: 48px;
+      margin-bottom: 12px;
+    }
+    .password-gate h2 {
+      font-size: 20px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      background: linear-gradient(135deg, var(--primary), #7c4dff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .password-gate .gate-sub {
+      font-size: 13px;
+      color: var(--text-dim);
+      margin-bottom: 24px;
+    }
+    .password-gate .gate-input-wrap {
+      position: relative;
+      margin-bottom: 16px;
+    }
+    .password-gate .gate-input-wrap input {
+      width: 100%;
+      padding: 14px 18px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: var(--surface2);
+      color: var(--text);
+      font-size: 20px;
+      font-family: 'Courier New', monospace;
+      letter-spacing: 8px;
+      text-align: center;
+      outline: none;
+      transition: border-color 0.25s;
+    }
+    .password-gate .gate-input-wrap input:focus {
+      border-color: var(--primary);
+    }
+    .password-gate .gate-input-wrap input::placeholder {
+      letter-spacing: 2px;
+      font-size: 14px;
+      color: var(--text-dim);
+    }
+    .password-gate .gate-error {
+      font-size: 13px;
+      color: #ff5252;
+      min-height: 20px;
+      margin-bottom: 12px;
+      transition: opacity 0.3s;
+    }
+    .password-gate .gate-btn {
+      width: 100%;
+      padding: 14px;
+      border-radius: 10px;
+      border: none;
+      background: linear-gradient(135deg, var(--primary), #7c4dff);
+      color: #fff;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s;
+      letter-spacing: 0.5px;
+    }
+    .password-gate .gate-btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 20px rgba(0, 212, 255, 0.3);
+    }
+    .password-gate .gate-btn:active {
+      transform: scale(0.97);
+    }
+    @media (max-width: 480px) {
+      .password-gate .gate-box {
+        padding: 32px 24px 28px;
+      }
+      .password-gate .gate-icon {
+        font-size: 40px;
+      }
+      .password-gate h2 {
+        font-size: 18px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Password Gate -->
+  <div class="password-gate" id="passwordGate">
+    <div class="gate-box">
+      <div class="gate-icon">🔒</div>
+      <h2>Barcode Scanner</h2>
+      <p class="gate-sub">กรุณาใส่รหัสผ่านเพื่อเข้าใช้งาน</p>
+      <div class="gate-input-wrap">
+        <input type="password" id="passwordInput" maxlength="10" placeholder="รหัสผ่าน" autocomplete="off" />
+      </div>
+      <div class="gate-error" id="gateError"></div>
+      <button class="gate-btn" id="gateBtn">เข้าสู่ระบบ</button>
+    </div>
+  </div>
+
+  <div class="app" id="app">
+
+    <!-- Header -->
+    <header>
+      <span class="icon">📷</span>
+      <h1>Barcode Scanner</h1>
+      <span class="badge">REALTIME</span>
+    </header>
+
+    <!-- Scanner -->
+    <div class="scanner-wrap" id="scannerWrap">
+      <div class="scan-overlay">
+        <div class="dim dim-t"></div>
+        <div class="dim dim-b"></div>
+        <div class="dim dim-l"></div>
+        <div class="dim dim-r"></div>
+      </div>
+      <div class="corners" id="corners">
+        <span class="corner tl"></span>
+        <span class="corner tr"></span>
+        <span class="corner bl"></span>
+        <span class="corner br"></span>
+      </div>
+      <div class="scan-line" id="scanLine"></div>
+      <div class="scan-status" id="scanStatus">📷 รอการเริ่มต้นกล้อง...</div>
+    </div>
+
+    <!-- Result -->
+    <div class="result-card" id="resultCard">
+      <div class="label">
+        <span class="check">✓</span>
+        พบบาร์โค้ด
+      </div>
+      <div class="barcode-number" id="barcodeNumber">---</div>
+      <div class="barcode-type" id="barcodeType"></div>
+      <button class="btn-rescan" id="btnRescan">🔄 Scan อีกครั้ง</button>
+    </div>
+
+    <!-- History -->
+    <div class="history-wrap" id="historyWrap">
+      <div class="history-title">ประวัติการสแกน</div>
+      <div class="history-list" id="historyList"></div>
+    </div>
+
+  </div>
+
+  <script>
+    (function() {
+      'use strict';
+
+      const PASSWORD = '1234';
+      const $ = id => document.getElementById(id);
+
+      // ─── Password Gate ───
+      const passwordGate = $('passwordGate');
+      const passwordInput = $('passwordInput');
+      const gateError = $('gateError');
+      const gateBtn = $('gateBtn');
+
+      function unlockGate() {
+        passwordGate.classList.add('unlocked');
+        passwordInput.blur();
+        initApp();
+      }
+
+      function tryPassword() {
+        const val = passwordInput.value.trim();
+        if (val === PASSWORD) {
+          gateError.textContent = '';
+          unlockGate();
+        } else {
+          gateError.textContent = '❌ รหัสผ่านไม่ถูกต้อง';
+          passwordInput.value = '';
+          passwordInput.focus();
+        }
+      }
+
+      gateBtn.addEventListener('click', tryPassword);
+      passwordInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') tryPassword();
+      });
+      passwordInput.focus();
+
+      // ─── Main App ───
+      function initApp() {
+        const scannerWrap = $('scannerWrap');
+        const corners = $('corners');
+        const scanStatus = $('scanStatus');
+        const resultCard = $('resultCard');
+        const barcodeNumber = $('barcodeNumber');
+        const barcodeType = $('barcodeType');
+        const btnRescan = $('btnRescan');
+        const historyWrap = $('historyWrap');
+        const historyList = $('historyList');
+
+        let scanning = false;
+        let paused = false;
+        let history = [];
+
+        // ─── QuaggaJS Setup ───
+        function initQuagga() {
+          Quagga.init({
+              inputStream: {
+                name: 'Live',
+                type: 'LiveStream',
+                target: scannerWrap,
+                constraints: {
+                  width: { min: 320, ideal: 640 },
+                  height: { min: 240, ideal: 480 },
+                  aspectRatio: { min: 1, max: 2 },
+                  facingMode: 'environment'
+                },
+                area: { top: '22%', right: '10%', left: '10%', bottom: '22%' },
+                singleChannel: true
+              },
+              locate: true,
+              numOfWorkers: navigator.hardwareConcurrency || 2,
+              decoder: {
+                readers: [
+                  'ean_reader', 'ean_8_reader', 'code_39_reader',
+                  'code_128_reader', 'upc_reader', 'upc_e_reader',
+                  'i2of5_reader', 'codabar_reader', 'code_93_reader'
+                ],
+                debug: {
+                  drawBoundingBox: false,
+                  showFrequency: false,
+                  drawScanline: false,
+                  showPattern: false
+                }
+              },
+              locator: {
+                halfSample: true,
+                patchSize: 'medium'
+              }
+            },
+            function(err) {
+              if (err) {
+                scanStatus.textContent = '❌ ไม่สามารถเปิดกล้องได้';
+                scanStatus.className = 'scan-status error';
+                console.error('Quagga init error:', err);
+                return;
+              }
+              scanStatus.textContent = '📷 รอการสแกน...';
+              scanStatus.className = 'scan-status';
+              Quagga.start();
+              scanning = true;
+            }
+          );
+        }
+
+        // ─── Detection Handler ───
+        function onDetected(result) {
+          if (paused || !result || !result.codeResult) return;
+          const code = result.codeResult.code;
+          const type = result.codeResult.format || 'Unknown';
+          if (!code) return;
+
+          paused = true;
+          scanning = false;
+          corners.classList.add('found');
+          scanStatus.textContent = '✅ พบบาร์โค้ด!';
+          scanStatus.className = 'scan-status found';
+
+          try { navigator.vibrate(200); } catch (_) {}
+
+          barcodeNumber.textContent = code;
+          barcodeType.textContent = 'ประเภท: ' + type.toUpperCase();
+          resultCard.classList.add('visible');
+          addHistory(code, type);
+
+          try { Quagga.stop(); } catch (_) {}
+        }
+
+        // ─── History ───
+        function addHistory(code, type) {
+          history.unshift({ code, type, time: new Date() });
+          if (history.length > 20) history.pop();
+          renderHistory();
+        }
+
+        function renderHistory() {
+          historyList.innerHTML = history.map(h =>
+            `<span class="history-item" title="${h.type.toUpperCase()}">${h.code}</span>`
+          ).join('');
+          historyWrap.style.display = history.length ? '' : 'none';
+        }
+
+        // ─── Rescan ───
+        function rescan() {
+          paused = false;
+          scanning = true;
+          resultCard.classList.remove('visible');
+          corners.classList.remove('found');
+          scanStatus.textContent = '📷 รอการสแกน...';
+          scanStatus.className = 'scan-status';
+
+          if (typeof Quagga !== 'undefined') {
+            try { Quagga.stop(); } catch (_) {}
+            initQuagga();
+          }
+        }
+
+        // ─── Quagga Events ───
+        Quagga.onDetected(onDetected);
+        Quagga.onProcessed(function(result) {
+          if (paused) return;
+          scanStatus.textContent = result && result.codeResult && result.codeResult.code
+            ? '✅ พบบาร์โค้ด!'
+            : '📷 กำลังสแกน...';
+        });
+
+        // ─── Start ───
+        btnRescan.addEventListener('click', rescan);
+        initQuagga();
+
+        // ─── Keyboard shortcut ───
+        document.addEventListener('keydown', function(e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            if (resultCard.classList.contains('visible')) {
+              e.preventDefault();
+              rescan();
+            }
+          }
+        });
+      }
+
+      // ─── Cleanup ───
+      window.addEventListener('beforeunload', function() {
+        try { Quagga.stop(); } catch (_) {}
+      });
+
+    })();
+  </script>
+
+</body>
+</html>
